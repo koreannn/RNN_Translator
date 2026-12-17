@@ -17,7 +17,6 @@ dependencies = [
     "pyyaml>=6.0.3",
     "loguru>=0.7.3",
     "pandas>=2.3.3",
-    "streamlit>=1.52.2",
     "matplotlib>=3.11.0",
     "triton>=3.2.0; sys_platform=='linux'",
     "vllm==0.8.5.post1; sys_platform == 'linux'", # torch 2.6.0과 호환되는 마지막 버전 (Qwen3 지원)
