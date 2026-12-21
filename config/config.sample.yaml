@@ -12,12 +12,17 @@ mlflow:
 
 
 data:
-  dataset: "Hongsungjae/cs-translation-router" # HF 저장소 이름
-  direction: "ko2en" # ko2en | en2ko
+  datasets: 
+    aihub:
+      repo: Hongsungjae/cs-translation-router # HF 저장소 이름
+      direction: "ko2en" # ko2en | en2ko
+      splits: {train: train, valid: valid, test: natural} # test셋은 natural('해외고객과의 채팅' 서브도메인에서 3,000개 무작위 추출), balanced(서브도메인과 길이별 문장 정규화 버전) 두 가지
+    maia_en_ko:
+      repo: Hongsungjae/cs-translation-router
+      subset: main_en_ko
+      direction: ""
+      splits: {train: train, valid: valid, test: test}
   train_domains: null
-evaluation:
-  test_set: "natural" # natural | balanced
-  use_comet: true # COMET 계산 여부 (모든 모델 공통, 시험 실행 때만 false)
 
 
 serving:
@@ -40,15 +45,29 @@ serving:
 
   chat_test:
     default_model: "qwen3-1.7b"
-    context_turns: 4 # 앞 대화 몇 턴을 넘길지(0(맥락 없음), 4, -1(전부 넘김))
     timeout_sec: 30
     max_chars: 1000
-    roles: # 역할별 언어
+    max_context_tokens: 3000   # 앞 대화에 쓸 최대 토큰 (넘으면 오래된 턴부터 제외)
+    max_output_tokens: 512
+    roles:                     # 역할별 언어
       customer: "en"
       agent: "ko"
-    backends: # vLLM OpenAI 호환 서버 (SSH 포트포워딩)
+    backends:                  # vLLM OpenAI 호환 서버 (SSH 포트포워딩)
       qwen3-1.7b: {url: "http://localhost:8001", model_id: "Qwen/Qwen3-1.7B"}
       qwen3-8b:   {url: "http://localhost:8002", model_id: "Qwen/Qwen3-8B"}
+    prompt:
+      version: "chat-v1"
+      system: "You are a professional translator for real-time customer support chats between a foreign customer (English) and a Korean support agent (Korean)."
+      context: |
+        Previous conversation (for reference only; do not translate it):
+        {history}
+      user: |
+        {context}Current message from the {speaker}:
+        {source}
+
+        Translate only the current message from {src_lang} into {tgt_lang}.
+        Use the previous conversation, if given, only to resolve omitted subjects, objects, and references. Do not add information that is not in the current message.
+        Output only the {tgt_lang} translation, without any explanation, notes, or quotation marks.
 
 
 

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>고객-상담원 번역 테스트</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    background: #f1f3f5; color: #1f2328;
+  }
+  header { padding: 10px 16px; font-size: 15px; font-weight: 600; }
+  header small { font-weight: 400; color: #6b7280; margin-left: 8px; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 12px 12px; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; }
+  .pane .label { font-size: 12px; color: #6b7280; padding: 0 4px 4px; }
+  iframe {
+    flex: 1; width: 100%; border: 1px solid #d5dae0; border-radius: 10px;
+    background: #fff; min-height: 0;
+  }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-auto-rows: minmax(420px, 1fr); } }
+</style>
+</head>
+<body>
+<header>고객-상담원 번역 테스트 <small>왼쪽은 외국인 고객(영어), 오른쪽은 상담원(한국어). 양쪽에 번갈아 입력하세요.</small></header>
+<main>
+  <section class="pane">
+    <div class="label">고객 화면 · /customer</div>
+    <iframe src="/customer" title="고객 화면"></iframe>
+  </section>
+  <section class="pane">
+    <div class="label">상담원 화면 · /agent</div>
+    <iframe src="/agent" title="상담원 화면"></iframe>
+  </section>
+</main>
+</body>
+</html>

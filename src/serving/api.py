@@ -6,12 +6,14 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from src.common.utils import load_config
+from src.serving.chat_backend import router as chat_router
 
 config = load_config("config/config.yaml")
 gw_cfg = config["serving"]["gateway"]
 SUPPORTED_PAIRS = {("ko", "en")} # 학습한 방향만 허용
 
 app = FastAPI(title = "Translation API")
+app.include_router(chat_router)
 
 
 class TranslateRequest(BaseModel):

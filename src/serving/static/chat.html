@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>상담 채팅</title>
+<style>
+  :root {
+    --chat-bg: #dff1fb;      /* 채팅 화면 배경: 연한 하늘색 */
+    --mine: #ffe14d;         /* 내 말풍선: 노란색 */
+    --theirs: #e4e6e9;       /* 상대 말풍선: 회색 */
+    --text: #1f2328;
+    --muted: #6b7280;
+    --line: #d5dae0;
+    --danger: #c62828;
+    --accent: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    font-size: 14px; color: var(--text); background: #fff;
+  }
+
+  header {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 10px 16px; border-bottom: 1px solid var(--line); background: #fff;
+  }
+  header h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
+  .status { width: 9px; height: 9px; border-radius: 50%; background: #aaa; }
+  .status.on { background: #22a06b; }
+  .status.off { background: var(--danger); }
+  .controls { display: flex; gap: 12px; margin-left: auto; color: var(--muted); flex-wrap: wrap; }
+  .controls label { display: flex; align-items: center; gap: 5px; }
+  select { font: inherit; padding: 2px 4px; }
+
+  #log {
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 10px;
+    background: var(--chat-bg);
+  }
+  .row { display: flex; flex-direction: column; max-width: 75%; }
+  .row.mine { align-self: flex-end; align-items: flex-end; }
+  .row.theirs { align-self: flex-start; align-items: flex-start; }
+  .bubble {
+    padding: 8px 12px; border-radius: 14px; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .mine .bubble { background: var(--mine); border-top-right-radius: 4px; }
+  .theirs .bubble { background: var(--theirs); border-top-left-radius: 4px; }
+  .bubble.pending { color: var(--muted); font-style: italic; }
+  .sub { font-size: 12px; color: var(--muted); margin-top: 3px; padding: 0 4px; }
+  .sub.original { color: #4b5563; }
+  .sub.error { color: var(--danger); }
+  .hide-original .sub.original { display: none; }
+  .notice { align-self: center; font-size: 12px; color: var(--muted); }
+
+  form {
+    display: flex; gap: 8px; padding: 10px 12px;
+    border-top: 1px solid var(--line); background: #fff;
+  }
+  #input {
+    flex: 1; font: inherit; padding: 9px 12px;
+    border: 1px solid var(--line); border-radius: 18px; outline: none;
+  }
+  #input:focus { border-color: var(--accent); }
+  #send {
+    font: inherit; border: 0; border-radius: 18px; padding: 0 18px;
+    background: var(--mine); color: var(--text); font-weight: 600; cursor: pointer;
+  }
+  #send:disabled, #input:disabled { opacity: 0.5; cursor: not-allowed; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="status" id="status"></span><span id="title"></span></h1>
+  <div class="controls">
+    <label><span data-i18n="model"></span>
+      <select id="model">
+        <option value="qwen3-1.7b">Qwen3-1.7B</option>
+        <option value="qwen3-8b">Qwen3-8B</option>
+      </select>
+    </label>
+    <label><span data-i18n="context"></span>
+      <select id="ctx">
+        <option value="0" data-i18n="ctx0"></option>
+        <option value="1" data-i18n="ctx1"></option>
+        <option value="4" data-i18n="ctx4" selected></option>
+        <option value="-1" data-i18n="ctxAll"></option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="showOriginal" checked><span data-i18n="original"></span></label>
+  </div>
+</header>
+
+<main id="log"></main>
+
+<form id="form">
+  <input id="input" autocomplete="off">
+  <button id="send" type="submit"></button>
+</form>
+
+<script>
+// ── 역할과 화면 문구 ───────────────────────────────────────────────
+const role = location.pathname.replace(/\/+$/, "").split("/").pop(); // "customer" | "agent"
+const TEXT = {
+  customer: {
+    title: "Customer", model: "Model", context: "Context", original: "Show original",
+    ctx0: "None", ctx1: "Last 1 turn", ctx4: "Last 4 turns", ctxAll: "All",
+    placeholder: "Type a message…", send: "Send", translating: "Translating…",
+    originalPrefix: "Original: ", contextUsed: n => (n ? `context ${n}` : "no context"),
+    connected: "Connected", disconnected: "Disconnected. Refresh the page to reconnect.",
+    failed: "Translation failed",
+  },
+  agent: {
+    title: "상담원", model: "모델", context: "맥락", original: "원문 보기",
+    ctx0: "없음", ctx1: "앞 1턴", ctx4: "앞 4턴", ctxAll: "전체",
+    placeholder: "메시지를 입력하세요…", send: "전송", translating: "번역 중…",
+    originalPrefix: "원문: ", contextUsed: n => (n ? `맥락 ${n}턴` : "맥락 없음"),
+    connected: "연결됨", disconnected: "연결이 끊겼습니다. 새로고침하면 다시 연결됩니다.",
+    failed: "번역 실패",
+  },
+};
+const T = TEXT[role] || TEXT.agent;
+document.documentElement.lang = role === "customer" ? "en" : "ko";
+document.title = T.title;
+document.getElementById("title").textContent = T.title;
+document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = T[el.dataset.i18n]; });
+
+const log = document.getElementById("log");
+const input = document.getElementById("input");
+const sendBtn = document.getElementById("send");
+const statusDot = document.getElementById("status");
+input.placeholder = T.placeholder;
+sendBtn.textContent = T.send;
+
+document.getElementById("showOriginal").onchange = e => {
+  log.classList.toggle("hide-original", !e.target.checked);
+};
+
+// ── 말풍선 그리기 ──────────────────────────────────────────────────
+const rows = new Map(); // 메시지 id → 말풍선 행 (meta·message·error가 같은 id로 갱신)
+
+function scrollToBottom() { log.scrollTop = log.scrollHeight; }
+
+function addSub(row, cls, text) {
+  const sub = document.createElement("div");
+  sub.className = `sub ${cls}`;
+  sub.textContent = text;
+  row.appendChild(sub);
+  return sub;
+}
+
+function setSub(row, cls, text) { // 같은 종류의 보조 줄이 있으면 덮어쓰기
+  const old = row.querySelector(`.sub.${cls}`);
+  if (old) { old.textContent = text; return old; }
+  return addSub(row, cls, text);
+}
+
+function makeRow(id, side) {
+  const row = document.createElement("div");
+  row.className = `row ${side}`;
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  row.appendChild(bubble);
+  log.appendChild(row);
+  if (id !== undefined && id !== null) rows.set(String(id), row);
+  return row;
+}
+
+function getRow(id, side) {
+  return rows.get(String(id)) || makeRow(id, side);
+}
+
+function metaText(m) {
+  const parts = [];
+  if (m.model) parts.push(m.model);
+  if (m.context_used !== undefined) parts.push(T.contextUsed(m.context_used));
+  if (m.latency_ms !== undefined) parts.push(`${Math.round(m.latency_ms).toLocaleString()} ms`);
+  return parts.join(" · ");
+}
+
+function renderMine(m) { // 내가 보낸 메시지: 원문을 노란 말풍선에
+  const row = getRow(m.id, "mine");
+  row.querySelector(".bubble").textContent = m.text;
+  return row;
+}
+
+function renderTheirs(m) { // 상대 메시지: 번역문을 회색 말풍선에, 원문·메타는 아래 작은 글씨
+  const row = getRow(m.id, "theirs");
+  const bubble = row.querySelector(".bubble");
+  bubble.classList.remove("pending");
+  bubble.textContent = m.translated;
+  if (m.original) setSub(row, "original", T.originalPrefix + m.original);
+  const meta = metaText(m);
+  if (meta) setSub(row, "meta", meta);
+  return row;
+}
+
+function notice(text) {
+  const el = document.createElement("div");
+  el.className = "notice";
+  el.textContent = text;
+  log.appendChild(el);
+}
+
+// ── 서버 이벤트 처리 ───────────────────────────────────────────────
+function handle(msg) {
+  switch (msg.type) {
+    case "sent": // 내 메시지가 서버에 도착
+      renderMine(msg);
+      break;
+    case "translating": { // 상대가 보낸 메시지를 번역하는 중
+      const row = getRow(msg.id, "theirs");
+      const bubble = row.querySelector(".bubble");
+      bubble.classList.add("pending");
+      bubble.textContent = T.translating;
+      break;
+    }
+    case "message": // 상대 메시지 번역 완료
+      renderTheirs(msg);
+      break;
+    case "meta": { // 내 메시지의 번역 결과 정보 (상대에게 간 번역문이 오면 같이 표시)
+      const row = rows.get(String(msg.id));
+      if (!row) break;
+      if (msg.translated) setSub(row, "original", "→ " + msg.translated);
+      const meta = metaText(msg);
+      if (meta) setSub(row, "meta", meta);
+      break;
+    }
+    case "error": {
+      const row = msg.id !== undefined ? rows.get(String(msg.id)) : null;
+      const text = `${T.failed}: ${msg.detail || ""}`;
+      const pending = row && row.querySelector(".bubble.pending");
+      if (pending) { // 받는 쪽 "번역 중…" 말풍선 → 실패 표시로 교체
+        pending.classList.remove("pending");
+        pending.textContent = T.failed;
+        setSub(row, "error", msg.detail || "");
+      } else if (row) setSub(row, "error", text);
+      else notice(text);
+      break;
+    }
+    case "history": // (선택) 접속 직후 지난 대화 복원: messages = [{id, role, text, translated, ...}]
+      (msg.messages || []).forEach(h => {
+        if (h.role === role) {
+          const row = renderMine(h);
+          if (h.translated) setSub(row, "original", "→ " + h.translated);
+          const meta = metaText(h);
+          if (meta) setSub(row, "meta", meta);
+        } else {
+          renderTheirs({ ...h, original: h.text });
+        }
+      });
+      break;
+    default:
+      console.warn("알 수 없는 이벤트", msg);
+  }
+  scrollToBottom();
+}
+
+// ── WebSocket 연결 ────────────────────────────────────────────────
+const scheme = location.protocol === "https:" ? "wss" : "ws";
+const ws = new WebSocket(`${scheme}://${location.host}/ws/${role}`);
+
+function setConnected(on) {
+  statusDot.className = `status ${on ? "on" : "off"}`;
+  statusDot.title = on ? T.connected : T.disconnected;
+  input.disabled = !on;
+  sendBtn.disabled = !on;
+}
+
+ws.onopen = () => { setConnected(true); input.focus(); };
+ws.onmessage = event => handle(JSON.parse(event.data));
+ws.onclose = () => { setConnected(false); notice(T.disconnected); scrollToBottom(); };
+setConnected(false);
+
+// ── 보내기 ─────────────────────────────────────────────────────────
+function send() {
+  const text = input.value.trim();
+  if (!text || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({
+    text,
+    model: document.getElementById("model").value,
+    context_turns: Number(document.getElementById("ctx").value),
+  }));
+  input.value = "";
+}
+
+document.getElementById("form").onsubmit = e => { e.preventDefault(); send(); };
+input.addEventListener("keydown", e => {
+  // 한글 조합 중 Enter는 무시 (조합 확정용 Enter로 두 번 전송되는 문제 방지)
+  if (e.key === "Enter" && e.isComposing) e.preventDefault();
+});
+</script>
+</body>
+</html>
