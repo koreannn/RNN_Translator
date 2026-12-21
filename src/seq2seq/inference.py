@@ -3,6 +3,7 @@ import random
 import json
 import torch
 import mlflow
+import sys
 
 from loguru import logger
 from pathlib import Path
@@ -197,7 +198,7 @@ if __name__ == "__main__":
     strategy = config["inference"]["decoding_strategy"]
     decode_kwargs = config["inference"].get(strategy, {}) # greedy는 하이퍼파라미터 섹션이 없으므로 {}
     sample_size = config["inference"]["sample_size"]
-    use_comet = config["evaluation"].get("use_comet", False) # COMET은 GPU 권장 (CPU에선 매우 느림)
+    use_comet = "--no-comet" not in sys.argv
     length_bins = get_length_bins(config) # 원문 길이 구간 경계 (소형 Transformer·LLM 평가와 공유)
     
     reset_peak_vram(device)

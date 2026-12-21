@@ -3,6 +3,7 @@ import time
 import torch
 import mlflow
 import json
+import sys
 
 from pathlib import Path
 from transformers import AutoTokenizer
@@ -107,7 +108,7 @@ if __name__ == "__main__":
     free_gb, total_gb = (x / 1024**3 for x in torch.cuda.mem_get_info())
     logger.info(f"vLLM 해제 후 GPU 여유 메모리: {free_gb:.1f} / {total_gb:.1f} GB")
 
-    use_comet = config["evaluation"].get("use_comet", False)
+    use_comet = "--no-comet" not in sys.argv
     metrics = evaluate(records, target_lang, use_comet = use_comet) # use_comet이면 records에 문장별 COMET 점수도 추가됨
     # 구간별 지표: 서브도메인·길이(en_words)·숫자/부정/조건 (evaluate 다음에 호출해야 문장별 COMET 평균이 들어감)
     slice_breakdowns = {name: evaluate_by_slice(records, key_fn, target_lang) for name, key_fn in SLICES.items()}
