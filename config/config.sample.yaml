@@ -16,7 +16,7 @@ data:
     aihub:
       repo: Hongsungjae/cs-translation-router # HF 저장소 이름
       direction: "ko2en" # ko2en | en2ko
-      splits: {train: train, valid: valid, test: natural} # test셋은 natural('해외고객과의 채팅' 서브도메인에서 3,000개 무작위 추출), balanced(서브도메인과 길이별 문장 정규화 버전) 두 가지
+      splits: {train: train, valid: valid, test: test_natural} # test셋은 test_natural('해외고객과의 채팅' 서브도메인에서 3,000개 무작위 추출), test_balanced(서브도메인과 길이별 문장 정규화 버전) 두 가지
     maia_en_ko:
       repo: Hongsungjae/cs-translation-router
       subset: main_en_ko
