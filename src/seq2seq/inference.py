@@ -158,7 +158,7 @@ if __name__ == "__main__":
     device = resolve_device()
     logger.info(f"device: {device}")
     config = load_config("config/config.yaml")
-    test_set = config.get("evaluation", {}).get("test_set", "in_domain")
+    test_set = config["data"]["choice_test_set"]
     suffix = "" if test_set == "in_domain" else f"-{test_set}"
     set_seed(config["seed"])
 

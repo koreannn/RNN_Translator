@@ -9,19 +9,13 @@ from loguru import logger
 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
 
 from src.common.utils import load_config, resolve_device, set_seed
-from src.data_pipeline.loader import get_eval_examples
+from src.data_pipeline.loader import get_eval_examples, TAG_COLUMNS
 from src.evaluation.metrics import evaluate, save_predictions, get_length_bins, get_target_lang, evaluate_by_length, flatten_length_metrics, format_length_breakdown
 from src.evaluation.efficiency import count_parameters, reset_peak_vram, get_peak_vram_mb, measure_ms, summarize_latency
 
 
-def get_generation_kwargs(mt_cfg): # 디코딩 설정을 명시 (모델 기본값은 num_beams = 6이라 생략하면 의도와 다르게 beam으로 동작)
-    strategy = mt_cfg["decoding_strategy"]
-    if strategy not in ("greedy", "beam"):
-        raise ValueError(f"알 수 없는 디코딩 전략: {strategy} (greedy | beam)")
-    return {
-        "num_beams": 1 if strategy == "greedy" else mt_cfg["beam"]["num_beams"],
-        "max_new_tokens": mt_cfg["max_new_tokens"],
-    }
+def get_generation_kwargs(mt_cfg):
+    return {"num_beams": mt_cfg["num_beams"], "max_new_tokens": mt_cfg["max_new_tokens"]}
 
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[.!?][\"'”’)\]])\s+") # 문장부호(+닫는 따옴표·괄호) 뒤 공백에서 분리
@@ -72,6 +66,7 @@ def generate_predictions(model, tokenizer, examples, device, mt_cfg): # test 예
                 "num_segments": n, # 문장 단위로 나눠 번역한 개수
                 "source_truncated": any(segment_truncated[cursor : cursor + n]), # 한 문장이라도 잘렸으면 True
                 "finish_reason": "stop" if all(segment_stopped[cursor : cursor + n]) else "length",
+                **{k: example[k] for k in TAG_COLUMNS},
             })
             cursor += n
 
@@ -82,21 +77,24 @@ if __name__ == "__main__":
     device = resolve_device()
     logger.info(f"device: {device}")
     config = load_config("config/config.yaml")
-    test_set = config.get("evaluation", {}).get("test_set", "in_domain")
+    test_set = config["data"]["choice_test_set"]
     suffix = "" if test_set == "in_domain" else f"-{test_set}"
-    mt_cfg = config["mini_transformer"]
+    ed_cfg = config["model"]["encoder_decoder"]
+    dir_cfg = ed_cfg["directions"][config["data"]["direction"]]
+    mt_cfg = ed_cfg["inference"]
     set_seed(config["seed"])
 
-    model_name = mt_cfg["model_name"] # Hub 이름 또는 파인튜닝 결과 폴더
-    strategy = mt_cfg["decoding_strategy"]
+    model_name = f"{dir_cfg['output_dir']}/final" if mt_cfg["finetuned"] else dir_cfg["base_model"] # Hub 이름 또는 파인튜닝 결과 폴더
+    revision = None if mt_cfg["finetuned"] else dir_cfg["revision"]
+    strategy = "greedy" if mt_cfg["num_beams"] == 1 else "beam"
     run_id_path = Path(model_name) / "mlflow_run_id.txt"
     train_run_id = run_id_path.read_text().strip() if run_id_path.exists() else None # 파인튜닝 모델이면 학습 run ID가 있음
     method = "fine-tuned" if train_run_id else "pretrained"
     base_name = Path(model_name).parent.name if train_run_id else model_name.split("/")[-1].lower()
     run_tag = f"{base_name}-{strategy}" + suffix # 예: opus-mt-ko-en-greedy / opus-mt-ko-en-ft-beam-ood (위키 test면 접미사 없음)
 
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
-    model = AutoModelForSeq2SeqLM.from_pretrained(model_name).to(device)
+    tokenizer = AutoTokenizer.from_pretrained(model_name, revision = revision)
+    model = AutoModelForSeq2SeqLM.from_pretrained(model_name, revision = revision).to(device)
     model.eval()
     param_stats = {
         "num_params": count_parameters(model)["num_params"],
@@ -134,7 +132,7 @@ if __name__ == "__main__":
     save_predictions(records, predictions_path) # 평가 후 저장 → 문장별 COMET 점수까지 포함
 
     mlflow.set_tracking_uri(config["mlflow"]["tracking_uri"])
-    mlflow.set_experiment(mt_cfg["mlflow_experiment"])
+    mlflow.set_experiment(ed_cfg["mlflow_experiment"])
     with mlflow.start_run(
         run_name = f"eval-{run_tag}",
         parent_run_id = train_run_id, # 파인튜닝 모델은 학습 run의 자식으로 (LoRA와 같은 구조)

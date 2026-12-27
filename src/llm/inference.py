@@ -63,7 +63,7 @@ if __name__ == "__main__":
     config = load_config("config/config.yaml")
     llm_config = config["model"]["llm"]
     
-    test_set = config["evaluation"]["test_set"]
+    test_set = config["data"]["choice_test_set"]
     direction = llm_config["languages"][config["data"]["direction"]] # ("Korean", "English") 등 → 프롬프트의 원문·번역 언어
     target_lang = get_target_lang(config) # BLEU 토큰화 선택용 ("en" | "ko")
     set_seed(config["seed"])

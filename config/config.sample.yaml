@@ -12,18 +12,24 @@ mlflow:
 
 
 data:
+  choice_dataset: aihub # aihub | maia_en_ko
+  choice_test_set: natural # AI Hub일 경우 natural, balanced / MAIA일 경우 test
+  direction: ko2en # ko2en | en2ko
+  train_domains: null
   datasets: 
     aihub:
       repo: Hongsungjae/cs-translation-router # HF 저장소 이름
+      train_domains: null # e.g., ["해외고객과의채팅", "해외영업", ...] 등 서브 도메인
       direction: "ko2en" # ko2en | en2ko
-      splits: {train: train, valid: valid, test: test_natural} # test셋은 test_natural('해외고객과의 채팅' 서브도메인에서 3,000개 무작위 추출), test_balanced(서브도메인과 길이별 문장 정규화 버전) 두 가지
+      splits: {train: train, valid: valid, test: {natural: test_natural, balanced: test_balanced}} # test셋은 test_natural('해외고객과의 채팅' 서브도메인에서 3,000개 무작위 추출), test_balanced(서브도메인과 길이별 문장 정규화 버전) 두 가지
     maia_en_ko:
       repo: Hongsungjae/cs-translation-router
       subset: main_en_ko
       direction: ""
-      splits: {train: train, valid: valid, test: test}
-  train_domains: null
-
+      splits: 
+        train: train
+        valid: valid
+        test: {chat: test}
 
 serving:
   checkpoint_path: "checkpoints/best_weights.pt"
@@ -109,32 +115,38 @@ model:
         top_k: 50
         top_p: 0.9
 
-  mini_transformer:
-    model_name: "checkpoints/opus-mt-ko-en-ft/final" # MarianMT, 약 7,700만 파라미터 (RNN과 비슷한 크기)
-    sample_size: 1000 # null일 경우 test셋 전체
-    batch_size: 1
-    max_length: 512 # 입력 토큰 상한 (모델의 위치 임베딩 한계)
-    max_new_tokens: 512 # RNN inference.max_new_token과 동일 (문장 단위 번역이면 문장당 상한)
-    split_sentences: false # 문장 단위로 나눠 번역 후 이어 붙임 (문장 단위로 학습된 모델이라 문단을 통째로 넣으면 앞부분만 번역함)
-    decoding_strategy: beam # greedy / beam
-    beam:
-      num_beams: 4 # RNN beam_size와 동일
-    mlflow_experiment: "mini-transformer-translator"
-    finetune:
-      base_model: "Helsinki-NLP/opus-mt-ko-en"
-      train_size: 20000 # LoRA와 같은 샘플링 → 같은 2만 쌍
-      valid_size: 500
-      max_length: 512 # 모델 구조상 한계. 넘는 쌍은 자르지 않고 제외
-      output_dir: "checkpoints/opus-mt-ko-en-ft"
-      learning_rate: 5.0e-5 # 소수점 필수 (PyYAML은 5e-5를 문자열로 읽음)
-      num_train_epochs: 10
-      per_device_train_batch_size: 8
-      gradient_accumulation_steps: 2 # 실효 배치 16 (LoRA와 동일)
+  encoder_decoder:
+    mlflow_experiment: "encoder-decoder-translator"
+    directions:
+      ko2en:
+        base_model: "Helsinki-NLP/opus-mt-tc-big-ko-en"
+        revision: "a511285fc00c7ff6e5f5f83c90096ffefa24e17a" # vocab.json 파일(어휘 파일)이 고쳐진 커밋
+        output_dir: "checkpoints/opus-mt-tc-big-ko-en-ft"
+      en2ko:
+        base_model: "Helsinki-NLP/opus-mt-tc-big-en-ko"
+        revision: null
+        output_dir: "checkpoints/opus-mt-tc-big-en-ko-ft"
+    train:
+      train_size: 300000
+      valid_size: 2000
+      max_length: 128 # 넘는 쌍은 자르지 않고 제외
+      learning_rate: 5.0e-5 # 소수점 필수
+      num_train_epochs: 2
+      per_device_train_batch_size: 64
+      gradient_accumulation_steps: 1
       warmup_ratio: 0.03
       logging_steps: 50
-      eval_steps: 250
-      save_steps: 250 # eval_steps와 같아야 가장 좋은 체크포인트를 고를 수 있음
+      eval_steps: 500
+      save_steps: 500 # eval_steps와 같아야 함
       max_steps: -1 # 시험 학습 때만 양수
+    inference:
+      finetuned: false # false: base_model | true: {output_dir}/final
+      sample_size: null # null이면 test 전체
+      batch_size: 1
+      max_length: 512
+      max_new_tokens: 512
+      num_beams: 4 # 1이면 greedy
+      split_sentences: false
 
   llm:
     base_model: "Qwen/Qwen3-1.7B"

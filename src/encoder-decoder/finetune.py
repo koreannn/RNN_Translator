@@ -30,20 +30,28 @@ def tokenize_and_filter(split, tokenizer, max_length):
 
 if __name__ == "__main__":
     config = load_config("config/config.yaml")
-    ft_cfg = config["mini_transformer"]["finetune"]
+    ed_cfg = config["model"]["encoder_decoder"]
+    dir_cfg = ed_cfg["directions"][config["data"]["direction"]]
+    ft_cfg = ed_cfg["train"]
     set_seed(config["seed"])
-    base_model = ft_cfg["base_model"]
+    base_model = dir_cfg["base_model"]
     run_tag = f"{base_model.split('/')[-1].lower()}-ft" # 예: opus-mt-ko-en-ft
 
-    tokenizer = AutoTokenizer.from_pretrained(base_model)
-    model = AutoModelForSeq2SeqLM.from_pretrained(base_model)
-
+    revision = dir_cfg["revision"]
+    tokenizer = AutoTokenizer.from_pretrained(base_model, revision = revision)
+    model = AutoModelForSeq2SeqLM.from_pretrained(base_model, revision = revision)
+    
+    # opus-mt-tc-big 모델 토크나이저 에러 확인용
+    probe = {"ko2en": "안녕하세요, 주문한 상품이 아직 도착하지 않았습니다.", "en2ko": "Hello, my order has not arrived yet."}[config["data"]["direction"]]
+    if tokenizer(probe)["input_ids"].count(tokenizer.unk_token_id) > 1:
+        raise ValueError("원문이 <unk>로 바뀜 (토크나이저를 확인해볼 것)")
+    
     splits = load_splits(config)
     train_dataset = tokenize_and_filter(sample(splits["train"], ft_cfg["train_size"], config["seed"]), tokenizer, ft_cfg["max_length"])
     valid_dataset = tokenize_and_filter(sample(splits["valid"], ft_cfg["valid_size"], config["seed"]), tokenizer, ft_cfg["max_length"])
 
     args = Seq2SeqTrainingArguments(
-        output_dir = ft_cfg["output_dir"],
+        output_dir = dir_cfg["output_dir"],
         num_train_epochs = ft_cfg["num_train_epochs"],
         max_steps = ft_cfg.get("max_steps", -1),
         per_device_train_batch_size = ft_cfg["per_device_train_batch_size"],
@@ -68,7 +76,7 @@ if __name__ == "__main__":
     )
 
     mlflow.set_tracking_uri(config["mlflow"]["tracking_uri"])
-    mlflow.set_experiment(config["mini_transformer"]["mlflow_experiment"])
+    mlflow.set_experiment(config["model"]["encoder_decoder"]["mlflow_experiment"])
     with mlflow.start_run(
         run_name = f"train-{run_tag}",
         tags = {"run_type": "train", "model_family": "mini-transformer", "method": "fine-tuned", "model_name": base_model},
@@ -80,7 +88,7 @@ if __name__ == "__main__":
             eval_dataset = valid_dataset,
             data_collator = DataCollatorForSeq2Seq(tokenizer, model = model), # 배치별 padding, labels의 padding은 -100(loss 제외)
             processing_class = tokenizer,
-            callbacks = [EarlyStoppingCallback(early_stopping_patience = 3, early_stopping_threshold = 0.005)],
+            callbacks = [EarlyStoppingCallback(early_stopping_patience = 3, early_stopping_threshold = 0.001)],
         )
         # 이름은 Trainer가 자동 기록하는 TrainingArguments와 겹치지 않게
         mlflow.log_params({
@@ -93,7 +101,7 @@ if __name__ == "__main__":
 
         trainer.train()
 
-        final_dir = Path(ft_cfg["output_dir"]) / "final"
+        final_dir = Path(dir_cfg["output_dir"]) / "final"
         trainer.save_model(str(final_dir)) # 가장 좋은 체크포인트(load_best_model_at_end)
         tokenizer.save_pretrained(str(final_dir))
         (final_dir / "mlflow_run_id.txt").write_text(run.info.run_id) # 평가 run을 이 학습 run의 자식으로 붙일 때 사용
