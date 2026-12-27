@@ -11,9 +11,9 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 cd "$PROJECT_ROOT"
 
 ##################### 설정 변수 #####################
-HOST="127.0.0.1"      # 외부에 열지 않음 (Mac에서는 SSH 포트포워딩으로 접속)
-PORT=5002             # config.yaml의 mlflow.tracking_uri와 같은 포트
-SESSION="mlflow"      # tmux 세션 이름
+HOST="127.0.0.1" # 외부에 열지 않음 (Mac에서는 SSH 포트포워딩으로 접속)
+PORT="${MLFLOW_PORT:-5002}" # config.yaml의 mlflow.tracking_uri와 같은 포트 / 포트 변경 시 커맨드: MLFLOW_PORT=5003 bash scripts/run-mlflow-server.sh
+SESSION="mlflow" # tmux 세션 이름
 ENV_FILE="config/.env"
 
 ##################### 로그 함수 #####################
