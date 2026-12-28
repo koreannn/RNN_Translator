@@ -2,6 +2,7 @@
 # MLflow tracking 서버를 tmux 세션에서 백그라운드로 실행
 # 저장소: config/.env에 저장소 위치 존재 → Backend Store: MLFLOW_BACKEND_STORE_URI(Neon) / Artifact Store: MLFLOW_ARTIFACTS_DESTINATION(S3)
 # 사용법: bash scripts/run-mlflow-server.sh (중지: bash scripts/run-mlflow-server.sh stop)
+# 다른 포트로 MLflow 서버 띄울 경우 커맨드: MLFLOW_PORT=5003 bash scripts/run-mlflow-server.sh
 set -euo pipefail
 mkdir -p logs
 
