@@ -32,6 +32,7 @@ dependencies = [
     "fastapi>=0.141.1",
     "uvicorn[standard]>=0.49.0",
     "httpx>=0.28.1",
+    "ctranslate2>=4.9.5",
 ]
 
 [tool.uv]

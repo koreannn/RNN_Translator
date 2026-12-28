@@ -140,6 +140,10 @@ model:
       save_steps: 500 # eval_steps와 같아야 함
       max_steps: -1 # 시험 학습 때만 양수
     inference:
+      engine: "hf" # hf: 일반적인 HF 기반 추론 / ct2: ctranslate2 기반 추론
+      ct2_dir: "checkpoints/opus-mt-tc-big-ko-en-ct2-int8"
+      ct2_compute_type: "int8"
+      ct2_threads: 8 # CPU 성능 코어 수 (PyTorch와 공정한 비교를 위해서는 맞춰 줘야 함)
       finetuned: false # false: base_model | true: {output_dir}/final
       sample_size: null # null이면 test 전체
       batch_size: 1

@@ -11,9 +11,10 @@ def load_config(config_path: str) -> dict:
 def resolve_device() -> str:
     if torch.cuda.is_available():
         return "cuda"
-    if torch.backends.mps.is_available():
-        return "mps"
     return "cpu"
+    # if torch.backends.mps.is_available():
+    #     return "mps"
+    # return "cpu"
 
 def set_seed(seed: int) -> None:
     random.seed(seed)

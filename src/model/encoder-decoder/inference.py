@@ -4,6 +4,7 @@ import mlflow
 import transformers
 import sys
 
+from functools import partial
 from pathlib import Path
 from loguru import logger
 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
@@ -28,13 +29,50 @@ def split_segments(text, split_sentences): # 원문 → 줄별 번역 단위 [[�
     return [[s for s in _SENTENCE_END.split(line) if s.strip()] for line in lines]
 
 
-def generate_predictions(model, tokenizer, examples, device, mt_cfg): # test 예시 → records (RNN·LLM과 같은 형식)
-    # opus-mt는 문장 단위로 학습돼, 문단을 통째로 넣으면 앞부분만 번역하고 끝냄 (30문단 확인: 출력 길이가 정답의 60%, beam은 36%)
-    # → 실제 사용 방식대로 문장으로 나눠 번역한 뒤 다시 이어 붙임. 한 문단의 문장들은 한 번의 generate로 묶어 처리 (요청 1건 = 문단 1개)
+def hf_translate(model, tokenizer, segments, device, mt_cfg):
+    """
+    [핵심 함수 O]
+    - 일반적인 HF기반 추론(vs CTranslate2 기반 추론)
+    - 반환값: 번역문, 입력 잘림, EOS로 끝남, 걸린 시간(ms)
+    """
+    encoded = tokenizer(segments, truncation = True, max_length = mt_cfg["max_length"], padding = True, return_tensors = "pt")
+    truncated = (encoded["attention_mask"].sum(dim = 1) >= mt_cfg["max_length"]).tolist()
+    encoded = encoded.to(device)
+    gen_ids, ms = measure_ms(
+        lambda: model.generate(**encoded, **get_generation_kwargs(mt_cfg)),
+        device,
+    )
+    translations = [s.strip() for s in tokenizer.batch_decode(gen_ids, skip_special_tokens = True)]
+    stopped = [bool((row[1:] == tokenizer.eos_token_id).any()) for row in gen_ids]
+    return translations, truncated, stopped, ms
+
+
+def ct2_translate(translator, tokenizer, source_id_to_token, segments, device, mt_cfg):
+    """
+    [핵심 함수 O]
+    - CTranslate2 기반 추론
+    - 반환값: 번역문, 입력 잘림, EOS로 끝남, 걸린 시간(ms)
+    """
+    ids = tokenizer(segments, truncation = True, max_length = mt_cfg["max_length"])["input_ids"]
+    truncated = [len(x) >= mt_cfg["max_length"] for x in ids] # [bool, bool, bool, ...]
+    tokens = [[source_id_to_token[idx] for idx in row] for row in ids] # [[토큰들], [토큰들], [토큰들], ...]
+    results, ms = measure_ms(
+        lambda: translator.translate_batch(tokens, beam_size = mt_cfg["num_beams"], max_decoding_length = mt_cfg["max_new_tokens"]),
+        device,
+    )
+    outputs = [r.hypotheses[0] for r in results]
+    translations = [tokenizer.convert_tokens_to_string(t).strip() for t in outputs]
+    stopped = [len(t) < mt_cfg["max_new_tokens"] for t in outputs]
+    return translations, truncated, stopped, ms
+
+
+def generate_predictions(translate_fn, examples, mt_cfg):
+    """
+    [핵심 함수 O]
+    - HF 기반 추론 | CTranslate2 기반 추론 중 하나를 받아 실질적으로 번역문을 생성하는 함수
+    """
     batch_size = mt_cfg["batch_size"] # 한 번에 처리할 문단 수
-    max_length = mt_cfg["max_length"]
     split_sentences = mt_cfg.get("split_sentences", True)
-    gen_kwargs = get_generation_kwargs(mt_cfg)
     records = []
 
     for start in range(0, len(examples), batch_size):
@@ -42,15 +80,7 @@ def generate_predictions(model, tokenizer, examples, device, mt_cfg): # test 예
         structures = [split_segments(e["source"], split_sentences) for e in batch]
         segments = [s for lines in structures for line in lines for s in line] # 배치 전체의 문장을 한 줄로 펼침
 
-        enc = tokenizer(segments, truncation = True, max_length = max_length, padding = True, return_tensors = "pt")
-        # 입력 토큰 수가 max_length에 닿았으면 잘린 입력 (길이별 평가에서 성능 하락 원인 구분용)
-        segment_truncated = (enc["attention_mask"].sum(dim = 1) >= max_length).tolist()
-        enc = enc.to(device)
-
-        gen_ids, batch_ms = measure_ms(lambda: model.generate(**enc, **gen_kwargs), device)
-        translations = [s.strip() for s in tokenizer.batch_decode(gen_ids, skip_special_tokens = True)]
-        # 첫 토큰(decoder_start)을 뺀 출력에 EOS가 없으면 max_new_tokens에서 잘린 것 (LLM의 finish_reason과 같은 의미)
-        segment_stopped = [bool((row[1:] == tokenizer.eos_token_id).any()) for row in gen_ids]
+        translations, segment_truncated, segment_stopped, batch_ms = translate_fn(segments)
 
         cursor = 0
         for example, lines in zip(batch, structures):
@@ -83,7 +113,7 @@ if __name__ == "__main__":
     dir_cfg = ed_cfg["directions"][config["data"]["direction"]]
     mt_cfg = ed_cfg["inference"]
     set_seed(config["seed"])
-
+    
     model_name = f"{dir_cfg['output_dir']}/final" if mt_cfg["finetuned"] else dir_cfg["base_model"] # Hub 이름 또는 파인튜닝 결과 폴더
     revision = None if mt_cfg["finetuned"] else dir_cfg["revision"]
     strategy = "greedy" if mt_cfg["num_beams"] == 1 else "beam"
@@ -91,16 +121,50 @@ if __name__ == "__main__":
     train_run_id = run_id_path.read_text().strip() if run_id_path.exists() else None # 파인튜닝 모델이면 학습 run ID가 있음
     method = "fine-tuned" if train_run_id else "pretrained"
     base_name = Path(model_name).parent.name if train_run_id else model_name.split("/")[-1].lower()
-    run_tag = f"{base_name}-{strategy}" + suffix # 예: opus-mt-ko-en-greedy / opus-mt-ko-en-ft-beam-ood (위키 test면 접미사 없음)
-
-    tokenizer = AutoTokenizer.from_pretrained(model_name, revision = revision)
-    model = AutoModelForSeq2SeqLM.from_pretrained(model_name, revision = revision).to(device)
-    model.eval()
-    param_stats = {
-        "num_params": count_parameters(model)["num_params"],
-                "num_trainable_params": count_parameters(model)["num_params"] if train_run_id else 0, # 전체 파인튜닝이면 모든 파라미터를 학습
-    }
-    logger.info(f"# of model param: {param_stats['num_params']:,}")
+    run_tag = f"{base_name}-{strategy}" + suffix # e.g., opus-mt-ko-en-greedy / opus-mt-ko-en-ft-beam-ood (위키 test면 접미사 없음)
+    
+    """
+    추론 엔진 설정(분기: HF, CTranslate2)
+    """
+    engine = mt_cfg.get("engine", "hf")
+    if engine == "ct2": # CTranslate2 기반 추론일 경우
+        import ctranslate2
+        
+        tokenizer = AutoTokenizer.from_pretrained(dir_cfg["base_model"], revision = dir_cfg["revision"])
+        source_id_to_token = {idx: token for token, idx in tokenizer.encoder.items()} # {0: <unk>, ..., 100: "_합니다", ...} (tokenizer.encoder, 즉 vocab.json은 반대 방향인 {토큰: 번호} 형태의 vocab이라서 번호를 토큰으로 찾을 수 있게 만든 것. 토크나이저에 '번호 -> 한국어 토큰'방향의 표가 없어서 따로 만들어줘야함)
+        translator = ctranslate2.Translator(
+            mt_cfg["ct2_dir"],
+            device = "cpu", # 어차피 E-D 모델은 CPU환경을 상정했으므로 device = device가 아닌 device = "cpu"로 지정
+            compute_type = mt_cfg["ct2_compute_type"],
+            intra_threads = mt_cfg["ct2_threads"]
+        )
+        translate_fn = partial(
+            ct2_translate,
+            translator,
+            tokenizer,
+            source_id_to_token,
+            device = "cpu",
+            mt_cfg = mt_cfg,
+        )
+        param_stats = {} # CT2 모델은 torch파라미터가 없으므로 따로 만들어서 담아줘야함
+        run_tag = f"{base_name}-ct2-{mt_cfg['ct2_compute_type']}-{strategy}" + suffix
+    
+    else: # 일반 HF 기반 추론일 경우
+        tokenizer = AutoTokenizer.from_pretrained(model_name, revision = revision)
+        model = AutoModelForSeq2SeqLM.from_pretrained(model_name, revision = revision).to(device)
+        model.eval()
+        param_stats = {
+            "num_params": count_parameters(model)["num_params"],
+                    "num_trainable_params": count_parameters(model)["num_params"] if train_run_id else 0, # 전체 파인튜닝이면 모든 파라미터를 학습
+        }
+        logger.info(f"# of model param: {param_stats['num_params']:,}")
+        translate_fn = partial(
+            hf_translate, 
+            model, 
+            tokenizer,
+            device = device,
+            mt_cfg = mt_cfg
+        )
 
     examples = get_eval_examples(config, mt_cfg["sample_size"])
     use_comet = "--no-comet" not in sys.argv
@@ -131,6 +195,10 @@ if __name__ == "__main__":
     predictions_path = f"outputs/predictions/{run_tag}.jsonl"
     save_predictions(records, predictions_path) # 평가 후 저장 → 문장별 COMET 점수까지 포함
 
+
+    """
+    MLflow 세팅
+    """
     mlflow.set_tracking_uri(config["mlflow"]["tracking_uri"])
     mlflow.set_experiment(ed_cfg["mlflow_experiment"])
     with mlflow.start_run(
@@ -143,6 +211,7 @@ if __name__ == "__main__":
             "decoding": strategy,
             "model_name": model_name,
             "test_set": test_set, # in_domain(위키 test) / ood(구어체)
+            "engine": engine,
         },
     ):
         mlflow.log_params({
