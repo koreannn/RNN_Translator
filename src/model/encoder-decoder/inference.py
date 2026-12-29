@@ -172,7 +172,7 @@ if __name__ == "__main__":
 
     reset_peak_vram(device)
     start_time = time.time()
-    records = generate_predictions(model, tokenizer, examples, device, mt_cfg)
+    records = generate_predictions(translate_fn, examples, mt_cfg)
     elapsed = time.time() - start_time # 디코딩 시간만 측정 (저장·평가 제외)
     peak_vram_mb = get_peak_vram_mb(device)
     if peak_vram_mb is not None:
