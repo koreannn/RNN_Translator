@@ -133,7 +133,7 @@ if __name__ == "__main__":
         tokenizer = AutoTokenizer.from_pretrained(dir_cfg["base_model"], revision = dir_cfg["revision"])
         source_id_to_token = {idx: token for token, idx in tokenizer.encoder.items()} # {0: <unk>, ..., 100: "_합니다", ...} (tokenizer.encoder, 즉 vocab.json은 반대 방향인 {토큰: 번호} 형태의 vocab이라서 번호를 토큰으로 찾을 수 있게 만든 것. 토크나이저에 '번호 -> 한국어 토큰'방향의 표가 없어서 따로 만들어줘야함)
         translator = ctranslate2.Translator(
-            mt_cfg["ct2_dir"],
+            dir_cfg["ct2_dir"],
             device = "cpu", # 어차피 E-D 모델은 CPU환경을 상정했으므로 device = device가 아닌 device = "cpu"로 지정
             compute_type = mt_cfg["ct2_compute_type"],
             intra_threads = mt_cfg["ct2_threads"]
