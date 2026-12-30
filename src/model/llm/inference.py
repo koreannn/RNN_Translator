@@ -12,8 +12,8 @@ from loguru import logger
 
 from src.common.utils import load_config, set_seed
 from src.data_pipeline.loader import get_eval_examples, TAG_COLUMNS
-from src.llm.prompt import build_prompt
-from src.llm.postprocess import clean_translation
+from src.model.llm.prompt import build_prompt
+from src.model.llm.postprocess import clean_translation
 from src.evaluation.metrics import evaluate, save_predictions, get_target_lang, bleu_tokenize, SLICES, evaluate_by_slice, flatten_slice_metrics, format_slice_breakdown
 from src.evaluation.efficiency import summarize_latency, hf_model_stats
 

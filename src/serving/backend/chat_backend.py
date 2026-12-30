@@ -6,10 +6,10 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from loguru import logger
 
-from src.serving.translator_backend import chat_cfg, translate
+from src.serving.backend.translator_backend import chat_cfg, translate
 
 router = APIRouter()
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = Path(__file__).resolve().parents[1] / "frontend"
 ROLES = chat_cfg["roles"] # {"customer": "en", "agent": "ko"}
 
 

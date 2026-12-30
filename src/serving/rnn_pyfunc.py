@@ -3,8 +3,8 @@ import pandas as pd
 import torch
 from transformers import AutoTokenizer
 
-from src.seq2seq.model import build_model
-from src.seq2seq.decoding import get_special_token_ids, greedy_decoding, beam_decoding
+from src.model.seq2seq.model import build_model
+from src.model.seq2seq.decoding import get_special_token_ids, greedy_decoding, beam_decoding
 
 
 class RNNTranslator(mlflow.pyfunc.PythonModel):

@@ -6,7 +6,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from src.common.utils import load_config
-from src.serving.chat_backend import router as chat_router
+from src.serving.backend.chat_backend import router as chat_router
 
 config = load_config("config/config.yaml")
 gw_cfg = config["serving"]["gateway"]

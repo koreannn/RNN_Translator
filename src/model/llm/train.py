@@ -8,7 +8,7 @@ from trl import SFTConfig, SFTTrainer
 
 from src.common.utils import load_config, set_seed
 from src.data_pipeline.loader import load_splits
-from src.llm.sft_data import build_sft_datasets
+from src.model.llm.sft_data import build_sft_datasets
 
 
 class AdapterUploadCallback(TrainerCallback):

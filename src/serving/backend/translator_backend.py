@@ -6,7 +6,7 @@ import httpx
 from transformers import AutoTokenizer
 
 from src.common.utils import load_config
-from src.llm.postprocess import clean_translation
+from src.model.llm.postprocess import clean_translation
 
 config = load_config("config/config.yaml")
 chat_cfg = config["serving"]["chat_test"]

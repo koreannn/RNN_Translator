@@ -2,7 +2,7 @@ from datasets import Dataset
 from loguru import logger
 
 from src.data_pipeline.loader import sample
-from src.llm.prompt import build_prompt
+from src.model.llm.prompt import build_prompt
 
 
 def to_prompt_completion(split, tokenizer, llm_cfg, direction):

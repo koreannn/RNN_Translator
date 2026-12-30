@@ -4,8 +4,8 @@ import torch
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from src.llm.prompt import build_prompt
-from src.llm.postprocess import clean_translation
+from src.model.llm.prompt import build_prompt
+from src.model.llm.postprocess import clean_translation
 
 
 def _pick_device(): # GPU(cuda) > Mac GPU(mps) > CPU
