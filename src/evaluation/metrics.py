@@ -42,21 +42,37 @@ def compute_chrf(hypotheses, references):
     return CHRF(lowercase = True).corpus_score(hypotheses, [references]).score
 
 
+"""
+COMET 계산
+"""
 @functools.lru_cache(maxsize = 1) # 같은 프로세스에서는 한 번만 로드하도록
 def _load_comet_model():
     from comet import download_model, load_from_checkpoint
     return load_from_checkpoint(download_model(COMET_MODEL_NAME))
 
 def compute_comet(sources, hypotheses, references, batch_size = 32):
-    # 대소문자를 그대로 둠: 의미 기반 지표이고, 대문자를 못 쓰는 것도 실제 번역 품질의 일부이므로
-
+    """
+    [메인 함수 O]
+    - COMET을 계산하는 함수
+    """
+    mps_only = torch.backends.mps.is_available() and not torch.cuda.is_available() # MAC용 - MAC환경일 경우: True GPU 환경일 경우: False
     model = _load_comet_model() # 첫 호출때만 로드하고, 이후엔 캐시된 모델 재사용
     data = [{"src": s, "mt": h, "ref": r} for s, h, r in zip(sources, hypotheses, references)]
-    output = model.predict(data, batch_size = batch_size, gpus = 1 if torch.cuda.is_available() else 0)
+    output = model.predict(
+        data, 
+        batch_size = batch_size, 
+        gpus = 1 if torch.cuda.is_available() else 0,
+        num_workers = 1 if mps_only else None,
+    )
     return output.system_score, output.scores # 전체 점수(0~1), 문장별 점수
 
 
-def evaluate(records, target_lang, use_comet = False) -> dict: # 모델 종류와 무관하게 records(jsonl)만 보고 평가
+def evaluate(records, target_lang, use_comet = False) -> dict:
+    """
+    [메인 함수 O]
+    - 모델 종류에 무관하게 예측 파일(jsonl)만 보고 실질적으로 평가를 하는 함수
+    - COMET은 연산 시간이 좀 걸려서 use_comet인자를 bool타입으로 받아 COMET을 계산할지 말지 선택 가능하게 했음 (blue, chrf는 무조건 계산함)
+    """
     sources = [r["source"] for r in records]
     hypotheses = [r["hypothesis"] for r in records]
     references = [r["reference"] for r in records]
