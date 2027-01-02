@@ -1,3 +1,7 @@
+"""
+[핵심 스크립트 O]
+- 고객-상담원 간 대화 동작을 관리하는 백엔드 (채팅 화면, WebSocket, 대화 기록 관리)
+"""
 import itertools
 from pathlib import Path
 
@@ -6,14 +10,18 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from loguru import logger
 
-from src.serving.backend.translator_backend import chat_cfg, translate
+from src.serving.backend.translation_service import MODEL_REGISTRY, chat_cfg, translate
 
 router = APIRouter()
 STATIC_DIR = Path(__file__).resolve().parents[1] / "frontend"
 ROLES = chat_cfg["roles"] # {"customer": "en", "agent": "ko"}
 
 
-class ChatRoom: # 대화방 하나. 메모리에만 저장하므로 서버를 재시작하면 초기화됨
+class ChatRoom:
+    """
+    [핵심 클래스 O]
+    - 대화 세션 하나를 정의함. 메모리에만 저장하므로 서버 재시작 시 초기화됨
+    """
     def __init__(self):
         self.connections: dict[str, WebSocket] = {}
         self.history: list[dict] = [] # {"id", "role", "text", "translated", "model", "latency_ms", "context_used"}
@@ -35,7 +43,6 @@ class ChatRoom: # 대화방 하나. 메모리에만 저장하므로 서버를 �
 room = ChatRoom()
 
 
-# ── 페이지 ────────────────────────────────────────────────────────
 @router.get("/")
 def index(): # 고객·상담원 화면을 나란히
     return FileResponse(STATIC_DIR / "index.html")
@@ -67,7 +74,7 @@ def parse_request(data: dict) -> tuple[str, str, int]: # 요청 검증 → (text
         raise ValueError(f"메시지는 {chat_cfg['max_chars']}자 이하여야 합니다")
 
     model = data.get("model") or chat_cfg["default_model"]
-    if model not in chat_cfg["backends"]:
+    if model not in MODEL_REGISTRY:
         raise ValueError(f"없는 모델: {model}")
 
     context_turns = data.get("context_turns", 0)
@@ -99,6 +106,10 @@ async def chat_ws(websocket: WebSocket, role: str):
 
 
 async def handle_message(role: str, data: dict):
+    """
+    [핵심 함수 O]
+    - 사실상 고객-상담원 간 대화를 어떻게 동작시킬지 그 자체
+    """
     other = other_role(role)
     msg_id = room.next_id()
 

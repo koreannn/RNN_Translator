@@ -59,8 +59,22 @@ serving:
       customer: "en"
       agent: "ko"
     backends:                  # vLLM OpenAI 호환 서버 (SSH 포트포워딩)
-      qwen3-1.7b: {url: "http://localhost:8001", model_id: "Qwen/Qwen3-1.7B"}
-      qwen3-8b:   {url: "http://localhost:8002", model_id: "Qwen/Qwen3-8B"}
+      ct2:
+        url: "http://localhost:5002"
+        models:
+          ct2-int8:
+            directions: ["ko2en"]
+
+      vllm:
+        models:
+          qwen3-1.7b:
+            url: "http://localhost:8001"
+            model_id: "Qwen/Qwen3-1.7B"
+
+          qwen3-8b:
+            url: "http://localhost:8002"
+            model_id: "Qwen/Qwen3-8B"
+            
     prompt:
       version: "chat-v1"
       system: "You are a professional translator for real-time customer support chats between a foreign customer (English) and a Korean support agent (Korean)."
